@@ -22,6 +22,8 @@ from urllib.parse import unquote, urlparse
 
 import requests
 
+from seedr_client import cleanup_seedr_cloud_sync, is_seedr_configured, seedr_fetch_direct_urls
+
 try:
     from cloudscraper import create_scraper
 except ImportError:
@@ -428,7 +430,28 @@ async def download_magnet_or_torrent(
                 res.backend = "real_debrid+http"
                 return res
 
-    # 2. Optional qBittorrent
+    # 2. Seedr.cc cloud torrent leech (free 2GB) if configured
+    if uri.startswith("magnet:") and is_seedr_configured():
+        seedr_lock, seedr_items, seedr_err = await seedr_fetch_direct_urls(uri, max_file_mb=max_file_mb)
+        if seedr_lock is not None:
+            try:
+                for direct_url, _, _ in seedr_items:
+                    if shutil.which("aria2c"):
+                        res = await _download_with_aria2_cli(direct_url, output_dir, max_file_mb=max_file_mb, timeout=timeout, progress_cb=progress_cb)
+                        if res.success:
+                            res.backend = "seedr+aria2c"
+                            return res
+                    res = await asyncio.to_thread(_http_stream_download_sync, direct_url, output_dir, max_file_mb, progress_cb, loop)
+                    if res.success:
+                        res.backend = "seedr+http"
+                        return res
+            finally:
+                await asyncio.to_thread(cleanup_seedr_cloud_sync)
+                seedr_lock.release()
+        elif seedr_err:
+            logger.warning("Seedr.cc magnet failed: %s", seedr_err)
+
+    # 3. Optional qBittorrent
     qbit_host = os.getenv("QBIT_HOST")
     if qbit_host and qbittorrentapi is not None:
         try:
