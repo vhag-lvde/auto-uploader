@@ -135,11 +135,13 @@ def parse_recently_added_topics(html_text: str, base_url: str, max_topics: int =
             tid = extract_topic_id(full_url)
             if not tid or tid in seen_tids:
                 continue
-            # Strip query params like ?do=getNewComment so same topic isn't treated differently
+            # Keep IPS ?/forums/topic/... or ?/topic/... route while stripping ?do=getNewComment etc.
             parsed = urlparse(full_url)
-            clean_url = f"{parsed.scheme}://{parsed.netloc}{parsed.path}"
-            if parsed.query and parsed.query.startswith("/topic/"):
-                clean_url = f"{parsed.scheme}://{parsed.netloc}{parsed.path}?{parsed.query.split('&')[0]}"
+            if parsed.query and "/topic/" in parsed.query.lower():
+                first_q = parsed.query.split("&", 1)[0]
+                clean_url = f"{parsed.scheme}://{parsed.netloc}{parsed.path}?{first_q}"
+            else:
+                clean_url = f"{parsed.scheme}://{parsed.netloc}{parsed.path}"
 
             title = _clean(a.get("title") or a.get_text(" ", strip=True))
             if not title or len(title) < 4:
